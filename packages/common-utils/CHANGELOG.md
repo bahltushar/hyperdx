@@ -1,5 +1,97 @@
 # @hyperdx/common-utils
 
+## 0.37.0
+
+### Minor Changes
+
+- 4d26b57a: feat: alerts get an opt-in "Re-notify every N minutes" setting (`renotifyIntervalMinutes`). While an alert keeps firing it notifies at most once per interval; unset keeps today's behaviour of notifying on every evaluation. Resolve notifications are unchanged.
+- b1f431b6: feat: "All" on a SQL query filter now gives other filters' options queries every option too, as it does for tiles, and they wait for the options to load. Filters whose options queries reference each other in a loop that includes an "All" filter are disabled, with an error on the filters and their tiles; the filter editor won't save such a loop, and MCP warns on save and fails tile runs.
+- eff67165: feat: add an "All" option to SQL query dashboard filters. Turn on "Include "All" option" in the filter's settings, and "All" selects every option the query returns, up to 1,000; tiles show an error above that, so add a `LIMIT` if the query can return more. Tiles wait for the options to load before running. When the options query hits its 30 s time limit, the filter, tiles that use its "All", and MCP tile runs show a warning that the list may be incomplete. The external API and MCP accept `allowAll` on SQL query filters, and MCP tile runs with "All" run the filter's query to fill in its options.
+- e60b350c: feat: add an "All" option to static list dashboard filters. Turn on "Include "All" option" in the filter's settings, and its dropdown offers "All", which selects every option. With "All" selected, `$variable` and `$__filter` use every option and `$__conditionalAll` expands to `1=1`, matching Grafana. The external API and MCP accept `allowAll` on static list filters and `all: true` on saved filter values.
+- 4188b80f: feat: exemplar overlay for metric and PromQL time charts
+
+  Time charts on metric and PromQL sources can overlay exemplars — individual
+  trace-linked data points — via the "Show exemplars" toggle in the chart
+  editor's display settings. Hovering a marker shows the exemplar's own value and time plus trace metadata
+  from a configurable trace source, with a button to open the trace.
+
+  Off by default for the whole deployment behind `NEXT_PUBLIC_ENABLE_EXEMPLARS`,
+  and per-chart behind the toggle. How many markers a chart draws is a team
+  setting, Max Exemplars per Chart.
+
+  Markers are sampled the way Grafana samples them: bucketed at the chart's
+  granularity, keeping the slowest trace in each bucket plus any further trace more
+  than 2σ below it. The overlay shows the shape of the latency distribution rather
+  than tracing the top of the chart.
+
+  A marker sits at the trace's own measurement, so it is only shown where that is
+  honest: a single non-ratio histogram series with no group by, aggregated in a way
+  that leaves the axis on the observation scale, and for PromQL an expression that
+  plots a duration. Markers outside the rendered window, or below a fitted y-axis
+  floor, are dropped rather than moved — and the count is surfaced on the chart.
+
+- 2c0e20fe: feat: saved searches remember the selected time range (e.g. past 1 day or a live tail interval) and open with it instead of live tail
+- f6d716cb: feat: Add the sqlidentifier variable format and field references to data source and connection variables
+- e9b9e508: feat: Block alerts on tiles whose text references a data source or connection variable
+
+### Patch Changes
+
+- d6280844: fix: use the Map KV items index for ad hoc and dashboard filters on Map keys.
+  These filters render `toString(Map['k']) = 'v'`, which the `has(<items>, ...)`
+  rewrite previously skipped, so the query decoded the whole Map for every row.
+- b362d339: fix: show the date on every x-axis tick of time charts at daily granularity or
+  coarser, instead of repeating the time (e.g. `00:00:00`) after the first tick.
+  When a daily bucket doesn't start at midnight in the display time zone, the tick
+  shows the date and time.
+- dceb21d1: feat: more global vars for dashboard links
+
+  - Row-click link templates can use `{{__from}}`, `{{__to}}`, `{{__timezone}}`,
+    `{{__url_time_range}}`, `{{__all_variables}}`, and a
+    `{{formatDate <value> "iso"|"seconds"|"ms"}}` helper. External links now carry
+    the time range this way.
+  - Dashboard links can set a destination filter by variable name
+    (`kind: "variableTemplate"`), so static list filters can be prefilled.
+  - Dashboard links can carry the current dashboard's filters over
+    (`includeCurrentFilters`).
+  - Markdown tiles expand `$__from`, `$__to`, `$__timezone`,
+    `$__url_time_range` and `$__all_variables`, and a new `${var:url}` format
+    URL-encodes variable values.
+
+- a1a5eacd: fix: MCP `emerging_signals` mines both windows in one Drain tree, in a fixed
+  order (baseline first), and compares them by cluster, so a token that is
+  constant in one window and varies in the other no longer splits a pattern into
+  one "new" and one "gone". New messages that Drain merges into a baseline pattern
+  are reported as `new_variant`, so they aren't hidden by the merge, and baseline
+  messages that stop while the rest of their pattern goes on are reported as
+  `gone_variant`. The baseline window excludes its end, so a row at the boundary
+  is counted once.
+- f36e6788: fix: Don't refetch the search histogram when a table column is added or removed
+- 325ae631: fix: run at most four filter value text index reads at once per connection in
+  each browser tab or API process. The search filter panel used to start every
+  batch together, so on a slow service one page load held about ten proxy requests
+  open per Map column.
+- 210ba59a: feat(mcp): `clickstack_event_patterns`, `clickstack_emerging_signals` and
+  `clickstack_describe_source` return `statistics` (`elapsed`, `rows_read`,
+  `bytes_read`, `queries`), summed over the ClickHouse queries of the call. A
+  query cost meter in the node ClickHouse client (`withQueryCost`) adds up the
+  statistics of each JSON result.
+- b51ddb9d: fix: apply source query settings to metric explorer, metric name, attribute, and Kubernetes facet lookups
+- 73ec0d57: feat: let organization API keys be restricted to the MCP server or the
+  External API. A key created without a restriction keeps working on both, as
+  does a personal access key. This closes the bypass where an MCP-only key could
+  call `/api/v2` and read connections hidden from agents.
+- 9bfa7304: fix: Don't bucket search queries by time when the leading sort key isn't the timestamp
+- 57baeaff: fix: use the Map KV items index for SQL filters expanded by `$__filters` in raw
+  SQL tiles and SQL query dashboard filters, as Lucene filters already do. When
+  `$__filters` sits where the items column is out of scope, such as above a
+  `SELECT *` subquery, the query is retried with the previous Map subscript form.
+- 3bdbf7f2: feat: show the generated SQL, with variables and macros filled in, in the SQL query filter preview
+- c3928c77: fix: Fix table sorting for formula, group by, and multi-series metric aliases
+- 099aa089: fix: PromQL label lookups with `match[]` work on ClickHouse 26.11, which
+  requires the `return_columns` argument of `timeSeriesSelector()`
+- 210f3e2c: chore: move to the zod 4 package (^4.6.6) while keeping the zod 3 API through
+  `zod/v3` imports. Schemas and validation behavior are unchanged.
+
 ## 0.36.1
 
 ### Patch Changes
